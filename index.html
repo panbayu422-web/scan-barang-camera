@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner Kamera - Scan Barang</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:18px;background:#f4f7fb;color:#172033;font:15px/1.45 Arial,sans-serif}
+    main{max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;box-shadow:0 6px 24px rgba(15,23,42,.06)}
+    h1{font-size:21px;margin:0 0 6px}p{color:#64748b;font-size:13px;margin:0 0 14px}
+    #reader{width:100%;overflow:hidden;border-radius:12px;background:#0f172a;min-height:230px}
+    #reader video{object-fit:cover}button{border:0;border-radius:10px;padding:12px 15px;font-weight:700;cursor:pointer;margin:10px 6px 0 0}
+    .primary{background:#2563eb;color:#fff}.secondary{background:#e8effa;color:#17365d}.status{margin-top:12px;padding:10px;border-radius:9px;background:#f3f6fa;color:#334155;font-size:13px;min-height:42px}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>📷 Scanner Barcode</h1>
+    <p>Arahkan kamera belakang HP ke barcode barang. Setelah terbaca, kode dikirim otomatis ke aplikasi Scan Barang.</p>
+    <div id="reader"></div>
+    <button class="primary" id="startBtn" onclick="startCamera()">Mulai Kamera</button>
+    <button class="secondary" id="stopBtn" onclick="stopCamera()" disabled>Matikan Kamera</button>
+    <div class="status" id="status">Tekan “Mulai Kamera”, lalu izinkan akses kamera.</div>
+  </main>
+<script>
+  let scanner = null;
+  let locked = false;
+  let sentBarcode = false;
+  const statusEl = document.getElementById('status');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+
+  function sendToApp(message) {
+    if (window.opener && !window.opener.closed) {
+      // Aplikasi utama memeriksa event.origin sebelum menerima pesan.
+      window.opener.postMessage(message, '*');
+    }
+  }
+
+  async function startCamera() {
+    if (scanner) return;
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      statusEl.textContent = 'Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS di Chrome.';
+      sendToApp({type:'scanbarang:error', message:statusEl.textContent});
+      return;
+    }
+    if (typeof Html5Qrcode === 'undefined') {
+      statusEl.textContent = 'Library scanner belum termuat. Periksa koneksi internet dan muat ulang halaman.';
+      sendToApp({type:'scanbarang:error', message:statusEl.textContent});
+      return;
+    }
+    scanner = new Html5Qrcode('reader', {verbose:false});
+    const formats = [
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E,
+      Html5QrcodeSupportedFormats.CODE_128,
+      Html5QrcodeSupportedFormats.CODE_39,
+      Html5QrcodeSupportedFormats.QR_CODE
+    ];
+    statusEl.textContent = 'Meminta izin kamera...';
+    try {
+      await scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:270,height:150}, formatsToSupport:formats, aspectRatio:1.4}, onSuccess, () => {});
+      statusEl.textContent = 'Kamera aktif. Arahkan barcode ke kotak pemindaian.';
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      statusEl.textContent = 'Kamera tidak bisa dibuka: ' + msg + '. Periksa izin kamera untuk situs ini.';
+      scanner = null;
+      sendToApp({type:'scanbarang:error', message:msg});
+    }
+  }
+
+  async function stopCamera() {
+    if (scanner) {
+      try { if (scanner.isScanning) await scanner.stop(); await scanner.clear(); } catch (_) {}
+      scanner = null;
+    }
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    statusEl.textContent = 'Kamera dimatikan.';
+  }
+
+  async function onSuccess(text) {
+    if (locked) return;
+    locked = true;
+    const barcode = String(text || '').trim();
+    statusEl.textContent = 'Barcode terbaca: ' + barcode + '. Mengirim ke aplikasi...';
+    if (scanner) {
+      try { if (scanner.isScanning) await scanner.stop(); await scanner.clear(); } catch (_) {}
+      scanner = null;
+    }
+    sentBarcode = true;
+    sendToApp({type:'scanbarang:barcode', barcode:barcode});
+    statusEl.textContent = 'Berhasil! Barcode sudah dikirim. Tab ini akan ditutup.';
+    setTimeout(() => window.close(), 700);
+  }
+
+  window.addEventListener('beforeunload', () => { if (!sentBarcode) sendToApp({type:'scanbarang:closed'}); });
+</script>
+</body>
+</html>
