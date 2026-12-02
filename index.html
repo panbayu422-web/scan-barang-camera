@@ -27,7 +27,7 @@
 
 <script>
 // GANTI DEMO_URL dengan URL Web App Google Apps Script Anda yang berakhiran /exec.
-const API_URL = 'https://script.google.com/macros/s/AKfycbytE-amNf9LivZRxej7Ts1C4-ZuN98wfogcAKR7BycsksUyIOGxnzXDz6KY_NudLdkaUw/exec';
+const API_URL = 'https://script.google.com/macros/s/https://script.google.com/macros/s/AKfycbzkD7zWwTxQX1eQdyCN9vyMDxsmPO1xKiGiSC4Jgde1DU_VyMfepvF5iuXYdbWYM1xRXA/exec/exec';
 let products=[], sales=[], mutations=[], cart=[], scannerControls=null, lastScanned='', lastScanAt=0, editingBarcode=null, busy=false;
 const $=id=>document.getElementById(id); const rupiah=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 function toast(msg){const el=$('toast');el.textContent=msg;el.style.display='block';clearTimeout(el._timer);el._timer=setTimeout(()=>el.style.display='none',3000)}
