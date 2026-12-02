@@ -24,7 +24,7 @@
 <div id="productModal" class="modal"><div class="modal-box"><h2 id="productModalTitle">Tambah barang</h2><form id="productForm"><div class="form-grid"><div class="field"><label>Barcode *</label><input id="pBarcode" required></div><div class="field"><label>Nama barang *</label><input id="pName" required></div><div class="field"><label>Kategori</label><input id="pCategory" value="Umum"></div><div class="field"><label>Harga jual (Rp) *</label><input id="pPrice" type="number" min="0" required></div><div class="field"><label>Stok *</label><input id="pStock" type="number" min="0" required></div><div class="field"><label>Stok minimum</label><input id="pMin" type="number" min="0" value="5"></div><div class="field full"><label>Satuan</label><input id="pUnit" value="pcs"></div></div><div class="modal-actions"><button type="button" id="cancelProduct" class="ghost">Batal</button><button class="primary" type="submit">Simpan barang</button></div></form></div></div>
 <div id="barcodeModal" class="modal"><div class="modal-box"><h2>Input barcode</h2><div class="field"><label>Barcode</label><input id="barcodeInput" inputmode="numeric" placeholder="Masukkan kode barcode"></div><div class="modal-actions"><button id="cancelBarcode" class="ghost">Batal</button><button id="addBarcode" class="primary">Cari barang</button></div></div></div>
 <div id="toast" class="toast"></div>
-<script src="https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js"></script>
+
 <script>
 // GANTI DEMO_URL dengan URL Web App Google Apps Script Anda yang berakhiran /exec.
 const API_URL = 'https://script.google.com/macros/s/AKfycbytE-amNf9LivZRxej7Ts1C4-ZuN98wfogcAKR7BycsksUyIOGxnzXDz6KY_NudLdkaUw/exec';
@@ -48,11 +48,32 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-add]'),ed=
 $('productForm').onsubmit=async e=>{e.preventDefault();const p={Barcode:$('pBarcode').value.trim(),Nama:$('pName').value.trim(),Kategori:$('pCategory').value.trim(),Harga:Number($('pPrice').value),Stok:Number($('pStock').value),StokMinimum:Number($('pMin').value),Satuan:$('pUnit').value.trim()};if(!p.Barcode||!p.Nama)return;const ok=await post({action:'saveProduct',product:p});if(ok)closeProduct()};
 $('saveStock').onclick=()=>{const barcode=$('stockBarcode').value.trim(),qty=Number($('stockQty').value);if(!barcode||qty<=0){toast('Isi barcode dan jumlah yang benar.');return}post({action:'stock',barcode,qty,type:$('stockType').value,note:$('stockNote').value.trim()})};
 $('checkout').onclick=async()=>{if(!cart.length||busy)return;if(!confirm('Selesaikan transaksi sebesar '+rupiah(cart.reduce((a,i)=>a+i.price*i.qty,0))+'?'))return;busy=true;renderCart();const ok=await post({action:'sale',items:cart.map(i=>({barcode:i.barcode,qty:i.qty})),method:$('paymentMethod').value});if(ok){cart=[];renderCart()}busy=false;renderCart()};
+let scannerLibraryPromise=null;
+function loadScannerLibrary(){
+ if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader)return Promise.resolve(true);
+ if(scannerLibraryPromise)return scannerLibraryPromise;
+ scannerLibraryPromise=(async()=>{
+  const cdns=[
+   'https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js',
+   'https://fastly.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js',
+   'https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js'
+  ];
+  for(const url of cdns){
+   try{await new Promise((resolve,reject)=>{const sc=document.createElement('script');const timer=setTimeout(()=>{sc.remove();reject(new Error('timeout'))},12000);sc.onload=()=>{clearTimeout(timer);resolve()};sc.onerror=()=>{clearTimeout(timer);sc.remove();reject(new Error('CDN gagal'))};sc.src=url;document.head.appendChild(sc)});if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader)return true;}catch(e){}
+  }
+  // Fallback modul ESM jika browser atau jaringan tidak dapat memuat versi UMD.
+  try{const mod=await import('https://esm.sh/@zxing/browser@0.1.5?bundle');if(mod&&mod.BrowserMultiFormatReader){window.ZXingBrowser=mod;return true}}catch(e){}
+  return false;
+ })();
+ return scannerLibraryPromise;
+}
 async function startScan(){
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Browser ini tidak menyediakan akses kamera. Buka melalui Chrome/Safari terbaru dan HTTPS.');return}
- if(!window.ZXingBrowser||!ZXingBrowser.BrowserMultiFormatReader){toast('Pemindai barcode belum termuat. Periksa koneksi internet lalu muat ulang halaman.');return}
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Browser ini tidak menyediakan akses kamera. Buka melalui Chrome terbaru dan HTTPS.');return}
+ $('scanNotice').textContent='Memuat pemindai barcode dari CDN… pastikan internet aktif.';
+ const loaded=await loadScannerLibrary();
+ if(!loaded){$('scanNotice').textContent='Library barcode gagal dimuat. Periksa internet, matikan VPN/adblock sementara, lalu muat ulang.';toast('Library scanner tidak berhasil diunduh.');scannerLibraryPromise=null;return}
  try{
-  const reader=new ZXingBrowser.BrowserMultiFormatReader();
+  const reader=new window.ZXingBrowser.BrowserMultiFormatReader();
   $('video').style.display='block';$('scanPlaceholder').style.display='none';$('scanFrame').style.display='block';
   $('startScan').disabled=true;$('stopScan').disabled=false;
   $('scanNotice').textContent='Memulai kamera… arahkan ke barcode.';
@@ -67,5 +88,5 @@ function stopScan(){
  const video=$('video');if(video){video.pause();video.srcObject=null;video.style.display='none'}
  $('scanPlaceholder').style.display='block';$('scanFrame').style.display='none';$('startScan').disabled=false;$('stopScan').disabled=true;
 }
-window.addEventListener('beforeunload',stopScan);loadData();
+window.addEventListener('beforeunload',stopScan);loadData();loadScannerLibrary().then(ok=>{if(ok)$('scanNotice').textContent='Pemindai siap. Tekan Mulai scan untuk membuka kamera.';else $('scanNotice').textContent='Pemindai belum termuat. Saat mulai scan, aplikasi akan mencoba beberapa CDN.'});
 </script></body></html>
